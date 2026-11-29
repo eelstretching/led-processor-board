@@ -18,7 +18,10 @@
 //   <number> Enter  jump to strand 1-32 (0 = all off), stops auto-advance
 //   a  auto-advance on/off       + / -  slower / faster (1-30 s per strand)
 //   c  cumulative on/off: strands 1..N all lit, so the lit wedge grows round the tree
-//   b  brightness 8 -> 16 -> 32 -> 8 (out of 256; boots at BRIGHTNESS, 16)
+//   b  brightness 8 -> 16 -> 32 -> 64 -> 128 -> 256 -> 8 (out of 256; boots at BRIGHTNESS, 16).
+//      64 and up are for daylight. Cumulative mode is held to CUMULATIVE_MAX (32): with all 8
+//      strands of a shroud lit, much more than that is over the output board's 15 A fuse.
+//      One strand at 256 is a few amps (yellow is two colours, so the most), near its PTC.
 //   ?  help and status
 //
 // Driven like all_strands: one PIO state machine on all 32 pins, three words per bit (all high, the
@@ -39,8 +42,12 @@
 #endif
 //
 // Out of 256. The b key cycles through BRIGHTNESS_LEVELS and never goes above the last one.
+// Cumulative mode shows at most CUMULATIVE_MAX, whatever the setting.
 #ifndef BRIGHTNESS
 #define BRIGHTNESS 16
+#endif
+#ifndef CUMULATIVE_MAX
+#define CUMULATIVE_MAX 32
 #endif
 //
 // Seconds per strand when auto-advancing.
@@ -60,7 +67,7 @@
 // Dark pixels between the last dot and the shroud colour.
 #define DOT_GAP 3
 
-static const int BRIGHTNESS_LEVELS[] = {8, 16, 32};
+static const int BRIGHTNESS_LEVELS[] = {8, 16, 32, 64, 128, 256};
 #define N_LEVELS ((int) (sizeof(BRIGHTNESS_LEVELS) / sizeof(BRIGHTNESS_LEVELS[0])))
 
 static const char *SHROUD_COLOUR_NAME[] = {"RED", "GREEN", "BLUE", "YELLOW"};
@@ -75,13 +82,19 @@ static bool cumulative = false;
 static int stepS = STEP_S;
 static int brightness = BRIGHTNESS;
 
+//
+// The brightness actually shown: the setting, held down to CUMULATIVE_MAX in cumulative mode.
+static int shown_brightness() {
+    return cumulative && brightness > CUMULATIVE_MAX ? CUMULATIVE_MAX : brightness;
+}
+
 static char line[8];
 static int len = 0;
 
 //
 // 0xRRGGBB for shroud 0-3 at the current brightness.
 static uint32_t shroud_colour(int shroud) {
-    uint32_t l = (uint32_t) (255 * brightness / 256);
+    uint32_t l = (uint32_t) (255 * shown_brightness() / 256);
     switch (shroud) {
     case 0:
         return l << 16;
@@ -101,7 +114,7 @@ static uint32_t pixel_colour(int s, int i) {
     int dots = s % PER_SHROUD + 1;
     int fromEnd = i < STRAND_LEN / 2 ? i : STRAND_LEN - 1 - i;
     if (fromEnd < 2 * dots - 1) {
-        uint32_t l = (uint32_t) (255 * brightness / 256);
+        uint32_t l = (uint32_t) (255 * shown_brightness() / 256);
         return fromEnd % 2 == 0 ? (l << 16) | (l << 8) | l : 0;
     }
     if (fromEnd < 2 * dots - 1 + DOT_GAP) {
@@ -137,9 +150,12 @@ static void build_frame() {
 }
 
 static void print_settings() {
-    printf("    auto %s (%d s/strand), %s, brightness %d/256   [? = help]\n",
-           autoAdvance ? "ON" : "off", stepS, cumulative ? "CUMULATIVE 1..N" : "one at a time",
-           brightness);
+    printf("    auto %s (%d s/strand), %s, brightness %d/256", autoAdvance ? "ON" : "off", stepS,
+           cumulative ? "CUMULATIVE 1..N" : "one at a time", brightness);
+    if (shown_brightness() != brightness) {
+        printf(" (cumulative: showing %d)", shown_brightness());
+    }
+    printf("   [? = help]\n");
 }
 
 static void print_strand() {
@@ -165,8 +181,11 @@ static void print_help() {
     printf("  <num> Enter  jump to strand 1-%d, 0 = all off (stops auto)\n", STRANDS);
     printf("  a  auto on/off   + / -  slower / faster (%d-%d s)\n", MIN_STEP_S, MAX_STEP_S);
     printf("  c  cumulative on/off (strands 1..N all lit)\n");
-    printf("  b  brightness %d -> %d -> %d\n", BRIGHTNESS_LEVELS[0], BRIGHTNESS_LEVELS[1],
-           BRIGHTNESS_LEVELS[2]);
+    printf("  b  brightness");
+    for (int i = 0; i < N_LEVELS; i++) {
+        printf(" %s%d", i ? "-> " : "", BRIGHTNESS_LEVELS[i]);
+    }
+    printf("  (cumulative held to %d)\n", CUMULATIVE_MAX);
     printf("  ?  this help\n");
     print_strand();
 }
