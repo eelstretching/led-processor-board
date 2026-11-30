@@ -142,7 +142,7 @@ err_t Server::onAccept(void *arg, tcp_pcb *pcb, err_t err) {
     return ERR_OK;
 }
 
-err_t Server::onRecv(void *arg, tcp_pcb *pcb, pbuf *p, err_t err) {
+err_t Server::onRecv(void *arg, tcp_pcb *pcb, pbuf *p, err_t /*err*/) {
     auto *self = static_cast<Server *>(arg);
     if (!p) {
         // Client closed. Fine after a status query or a finished push; otherwise a failed push.
@@ -161,7 +161,7 @@ err_t Server::onRecv(void *arg, tcp_pcb *pcb, pbuf *p, err_t err) {
     return self->aborted_ ? ERR_ABRT : ERR_OK;
 }
 
-err_t Server::onPoll(void *arg, tcp_pcb *pcb) {
+err_t Server::onPoll(void *arg, tcp_pcb * /*pcb*/) {
     auto *self = static_cast<Server *>(arg);
     if (self->rx_ == Rx::Blocks && ++self->idlePolls_ >= kIdleTimeoutPolls) {
         self->fail("timed out mid-push");
