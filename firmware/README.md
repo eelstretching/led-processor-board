@@ -155,6 +155,29 @@ Every example turns on USB serial, so a running board always shows up as a tty (
 status line every 5 s, all_strands every 10 s) and `picotool load -f -x file.uf2` can reboot it into
 BOOTSEL and flash it without touching the buttons. Keep it that way for new examples.
 
+## The OTA partition table (ota_partitions.uf2)
+
+Every board that takes updates over WiFi needs the A/B partition table, loaded once over USB.
+The table's source is `ota/partitions.json` (the layout is explained in `ota/README.md`), and
+`ota_partitions.uf2` is just that file run through picotool:
+
+```sh
+cd firmware
+picotool partition create ota/partitions.json ota_partitions.uf2
+```
+
+To load it onto a board, then the first WiFi build:
+
+```sh
+picotool reboot -u -f                  # running firmware -> BOOTSEL (skip if already there)
+picotool load ota_partitions.uf2
+picotool reboot -u                     # so the bootrom reads the table; back to BOOTSEL
+picotool partition info                # Firmware A/B, WiFi firmware A/B, Settings, Show data
+picotool load -x <your OTA build>.uf2  # e.g. MegaTree's build-pb/ShowTree.uf2
+```
+
+Reloading the table on a board that already has it does no harm.
+
 ## Setting the clock from a Mac
 
 1. Hold BOOTSEL, plug the board in, drag `rtc_set.uf2` onto the `RP2350` drive.
