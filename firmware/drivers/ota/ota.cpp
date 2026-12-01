@@ -7,9 +7,11 @@
 #include "boot/picoboot_constants.h"
 #include "hardware/flash.h"
 #include "hardware/regs/addressmap.h"
+#include "hardware/sync.h"
+#include "hardware/watchdog.h"
 #include "pico/bootrom.h"
 #include "pico/cyw43_arch.h"
-#include "pico/flash.h"
+#include "pico/multicore.h"
 #include "pico/sha256.h"
 #include "pico/stdlib.h"
 
@@ -55,9 +57,26 @@ void __no_inline_not_in_flash_func(doFlashOp)(void *arg) {
     }
 }
 
+// flash_safe_execute's steps, done here: pause the other core (if it has
+// signed up to be paused), interrupts off, run, interrupts back, resume it.
+// The SDK's own flash_safe_execute (pico-sdk 2.3.0) was seen on the bench
+// handing PRIMASK = 1 back to the calling core after rom_explicit_buy, which
+// left that core with interrupts off for good. Here the saved state lives on
+// the stack and is put back right after the call.
+bool safeRun(void (*fn)(void *), void *arg) {
+    const uint other = get_core_num() ^ 1u;
+    const bool pause = multicore_lockout_victim_is_initialized(other);
+    if (pause && !multicore_lockout_start_timeout_us(1000000)) return false;
+    const uint32_t saved = save_and_disable_interrupts();
+    fn(arg);
+    restore_interrupts_from_disabled(saved);
+    if (pause && !multicore_lockout_end_timeout_us(1000000)) return false;
+    return true;
+}
+
 bool flashOp(uint32_t offset, const uint8_t *data) {
     FlashOp op{offset, data};
-    return flash_safe_execute(doFlashOp, &op, 1000) == PICO_OK;
+    return safeRun(doFlashOp, &op);
 }
 
 // Flash contents at a physical offset, bypassing the cache and the address translation that maps
@@ -104,13 +123,32 @@ void __no_inline_not_in_flash_func(doBuy)(void *arg) {
 bool commit() {
     if (!bootState().trial) return true;
     BuyOp op{-1};
-    int rc = flash_safe_execute(doBuy, &op, 1000);
-    if (rc != PICO_OK) {
-        printf("ota: couldn't pause the other core for the buy (%d)\n", rc);
+    if (!safeRun(doBuy, &op)) {
+        printf("ota: couldn't pause the other core for the buy\n");
         return false;
     }
     if (op.rc) printf("ota: rom_explicit_buy failed (%d)\n", op.rc);
     return op.rc == 0 && !bootState().trial;
+}
+
+void commitAndReboot() {
+    if (!bootState().trial) return;
+    // Say goodbye to the access point, so the rebooted image isn't turned
+    // away for a session the AP still holds, then shut the radio down.
+    cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    const absolute_time_t until = make_timeout_time_ms(500);
+    while (!time_reached(until)) {
+        cyw43_arch_poll();
+        sleep_ms(1);
+    }
+    cyw43_arch_deinit();
+    const bool bought = commit();
+    printf(bought ? "ota: committed; rebooting to start the radio from cold\n"
+                  : "ota: commit FAILED; rebooting (the bootrom goes back to the old image)\n");
+    stdio_flush();
+    sleep_ms(50);
+    watchdog_reboot(0, 0, 10);
+    while (true) tight_loop_contents();
 }
 
 Server::Server(const char *hello, uint16_t port) : hello_(hello), port_(port) {}

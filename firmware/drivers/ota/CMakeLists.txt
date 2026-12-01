@@ -6,7 +6,8 @@ target_sources(ota INTERFACE ${CMAKE_CURRENT_LIST_DIR}/ota.cpp)
 target_include_directories(ota INTERFACE ${CMAKE_CURRENT_LIST_DIR}/include)
 target_link_libraries(ota INTERFACE
     pico_bootrom
-    pico_flash
+    pico_multicore
+    hardware_watchdog
     pico_sha256
     hardware_flash
 )

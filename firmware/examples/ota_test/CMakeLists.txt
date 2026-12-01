@@ -26,6 +26,7 @@ function(add_ota_test name label blink_ms skip_commit)
     target_link_libraries(${name} PRIVATE
         pico_stdlib
         pico_unique_id
+        hardware_watchdog
         pico_cyw43_arch_lwip_poll
         pico_lwip_mdns
         ota

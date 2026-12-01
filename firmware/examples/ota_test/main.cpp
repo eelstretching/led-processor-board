@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "hardware/watchdog.h"
 #include "pico/cyw43_arch.h"
 #include "pico/stdlib.h"
 #include "pico/unique_id.h"
@@ -43,6 +44,7 @@ static const char *label() { return kLabelTag + 10; }  // "slow;" -> printed up 
 
 static constexpr uint32_t kStatusEveryMs = 5000;
 static constexpr uint32_t kRetryWifiMs = 10000;
+static constexpr uint32_t kWatchdogMs = 8000;
 static constexpr uint32_t kTbybWatchdogMs = 16777;  // 0xffffff us, armed by the bootrom at launch
 
 static uint32_t nowMs() { return to_ms_since_boot(get_absolute_time()); }
@@ -61,6 +63,11 @@ static void connectWifi() {
 int main() {
     stdio_init_all();
     const ota::BootState boot = ota::bootState();
+    const bool watchdogReboot = watchdog_enable_caused_reboot();
+    // A committed image gets the hardware watchdog, so a hang or a panic (which just stops) reboots
+    // the board instead of leaving it dead until someone power-cycles it. A trial leaves it alone:
+    // the bootrom's TBYB watchdog is in charge until the commit.
+    if (!boot.trial) watchdog_enable(kWatchdogMs, true);
 
     gpio_init(HEARTBEAT_PIN);
     gpio_set_dir(HEARTBEAT_PIN, GPIO_OUT);
@@ -70,8 +77,17 @@ int main() {
     pico_get_unique_board_id(&id);
     snprintf(host, sizeof(host), "procboard-%02x%02x", id.id[6], id.id[7]);
 
+    if (watchdogReboot) printf(">>> OTA TEST: the last boot hung or panicked; the watchdog rebooted it\n");
+
+    // Power the radio right off first: a boot the bootrom drives (a push, a rollback, a picotool
+    // load) can leave the RM2 wedged, and the driver's own reset only holds WL_REG_ON low 20 ms.
+    gpio_init(CYW43_DEFAULT_PIN_WL_REG_ON);
+    gpio_set_dir(CYW43_DEFAULT_PIN_WL_REG_ON, GPIO_OUT);
+    gpio_put(CYW43_DEFAULT_PIN_WL_REG_ON, false);
+    sleep_ms(250);
     if (cyw43_arch_init()) {
-        // No radio, no network, no commit: a trial boot of this rolls back on its own.
+        // No radio, no network, no commit: a trial boot of this rolls back on its own, and a
+        // committed one stops feeding the watchdog, which reboots it to try again.
         while (true) {
             printf(">>> OTA TEST %.*s: radio didn't start\n", labelLen(), label());
             gpio_xor_mask64(1ull << HEARTBEAT_PIN);
@@ -92,11 +108,12 @@ int main() {
 
     bool online = false;
     bool serverUp = false;
-    bool committed = !boot.trial;
+    const bool committed = !boot.trial;
     bool led = false;
     uint32_t nextBlink = 0, nextStatus = 0, nextRetry = nowMs() + kRetryWifiMs;
 
     while (true) {
+        if (!boot.trial) watchdog_update();
         cyw43_arch_poll();
         const uint32_t now = nowMs();
         const int link = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
@@ -113,12 +130,11 @@ int main() {
             if (boot.trial && listening) {
                 if (OTA_SKIP_COMMIT) {
                     printf(">>> NOT committing (OTA_SKIP_COMMIT build): rolling back soon\n");
-                } else if (ota::commit()) {
-                    committed = true;
-                    server.setUpdatesAllowed(true);
-                    printf(">>> COMMITTED: this image is now the one that boots\n");
                 } else {
-                    printf(">>> commit FAILED: rolling back soon\n");
+                    // Leaves the WiFi, shuts the radio down, commits and reboots: a joined radio
+                    // doesn't survive the commit's ~200 ms with interrupts off.
+                    printf(">>> committing (radio off, then a reboot)\n");
+                    ota::commitAndReboot();
                 }
             }
         }
