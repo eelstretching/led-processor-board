@@ -87,11 +87,30 @@ const char *slotName(int partition) {
     }
 }
 
+namespace {
+
+struct BuyOp {
+    int rc;
+};
+
+// The buy rewrites flash (it clears the image's TBYB flag, and can erase the old slot), so it has
+// to run with the other core paused and out of flash, like any other flash write.
+void __no_inline_not_in_flash_func(doBuy)(void *arg) {
+    static_cast<BuyOp *>(arg)->rc = rom_explicit_buy(workarea, sizeof(workarea));
+}
+
+}  // namespace
+
 bool commit() {
     if (!bootState().trial) return true;
-    int rc = rom_explicit_buy(workarea, sizeof(workarea));
-    if (rc) printf("ota: rom_explicit_buy failed (%d)\n", rc);
-    return rc == 0 && !bootState().trial;
+    BuyOp op{-1};
+    int rc = flash_safe_execute(doBuy, &op, 1000);
+    if (rc != PICO_OK) {
+        printf("ota: couldn't pause the other core for the buy (%d)\n", rc);
+        return false;
+    }
+    if (op.rc) printf("ota: rom_explicit_buy failed (%d)\n", op.rc);
+    return op.rc == 0 && !bootState().trial;
 }
 
 Server::Server(const char *hello, uint16_t port) : hello_(hello), port_(port) {}
