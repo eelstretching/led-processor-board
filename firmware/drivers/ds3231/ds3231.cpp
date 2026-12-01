@@ -13,6 +13,12 @@ constexpr uint8_t kRegTempMsb = 0x11u;
 
 constexpr uint8_t kStatusOsfBit = 0x80u;
 
+// Every transfer gives up after this long. Our longest (8 bytes at 100 kHz)
+// takes about a millisecond. A DS3231 left half way through a byte by a reset
+// can hold the bus, and a plain blocking call would then wait forever and
+// take whatever else runs on that core (WiFi, say) down with it.
+constexpr uint32_t kTimeoutUs = 10000u;
+
 inline uint8_t bcdToBin(uint8_t bcd) {
     return static_cast<uint8_t>((bcd >> 4) * 10 + (bcd & 0x0F));
 }
@@ -37,16 +43,16 @@ bool Ds3231::writeRegs(uint8_t reg, const uint8_t *data, size_t len) const {
     uint8_t buf[8];
     buf[0] = reg;
     std::memcpy(&buf[1], data, len);
-    int ret = i2c_write_blocking(i2c_, kI2cAddr, buf, len + 1, false);
+    int ret = i2c_write_timeout_us(i2c_, kI2cAddr, buf, len + 1, false, kTimeoutUs);
     return ret == static_cast<int>(len + 1);
 }
 
 bool Ds3231::readRegs(uint8_t reg, uint8_t *data, size_t len) const {
-    int ret = i2c_write_blocking(i2c_, kI2cAddr, &reg, 1, true);
+    int ret = i2c_write_timeout_us(i2c_, kI2cAddr, &reg, 1, true, kTimeoutUs);
     if (ret != 1) {
         return false;
     }
-    ret = i2c_read_blocking(i2c_, kI2cAddr, data, len, false);
+    ret = i2c_read_timeout_us(i2c_, kI2cAddr, data, len, false, kTimeoutUs);
     return ret == static_cast<int>(len);
 }
 
