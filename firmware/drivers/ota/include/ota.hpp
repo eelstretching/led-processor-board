@@ -5,9 +5,9 @@
 //
 //   1. Boot. ota::bootState() says which slot (A or B) we're running from and whether this is a
 //      trial boot of a freshly pushed image (the bootrom armed a 16.7 s watchdog for it).
-//   2. Join WiFi and start an ota::Server. Only then call ota::commit(): an image that can't take the
-//      next update must never become the "good" one. If commit() isn't called in time, the watchdog
-//      fires and the bootrom goes back to the previous image.
+//   2. Join WiFi and start an ota::Server. Only then call ota::commitAndReboot(): an image that
+//      can't take the next update must never become the "good" one. If it isn't committed in time,
+//      the watchdog fires and the bootrom goes back to the previous image.
 //   3. tools/ota_push.py on the laptop connects to TCP port 4242 and streams the new .uf2's flash
 //      blocks. The server writes them into the slot we're NOT running from, checks every block
 //      against flash and a SHA-256 of the whole stream, then asks for a "flash update" reboot into
@@ -15,8 +15,8 @@
 //
 // Network calls are lwIP raw API and must run in the lwIP context: from the main loop in
 // pico_cyw43_arch_lwip_poll builds (call Server::poll() and cyw43_arch_poll() from the same loop),
-// or between cyw43_arch_lwip_begin()/end() otherwise. Flash writes go through flash_safe_execute(),
-// so if the other core is running from flash it must have called multicore_lockout_victim_init().
+// or between cyw43_arch_lwip_begin()/end() otherwise. Flash writes pause the other core, so if it's
+// running from flash it must have called multicore_lockout_victim_init().
 #pragma once
 
 #include <cstddef>
@@ -42,9 +42,19 @@ const char *slotName(int partition);
 
 // Makes the running image the good one (rom_explicit_buy) and stops the TBYB watchdog. Does nothing
 // and returns true if this isn't a trial boot. Returns false if the bootrom refused. The buy writes
-// flash, so it goes through flash_safe_execute(): with both cores running, the other core must have
-// called flash_safe_execute_core_init() first.
+// flash, so the other core is paused for it (if it called multicore_lockout_victim_init() or
+// flash_safe_execute_core_init()) and interrupts are off for about 200 ms.
+//
+// A radio that's JOINED to a network doesn't survive those 200 ms: on the bench, the cyw43 driver
+// hung a couple of seconds after every such commit. Commit before joining, or use
+// commitAndReboot().
 bool commit();
+
+// The safe way to commit with the WiFi up: leaves the network, shuts the radio down
+// (cyw43_arch_deinit), commits, and reboots, so the committed image starts the radio from cold.
+// Does nothing and returns if this isn't a trial boot; otherwise never returns. Call it from the
+// lwIP context, like Server::poll().
+void commitAndReboot();
 
 // Called with progress while an update streams in (blocksDone of blocksTotal).
 using ProgressFn = void (*)(uint32_t blocksDone, uint32_t blocksTotal);

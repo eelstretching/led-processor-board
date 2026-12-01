@@ -92,7 +92,7 @@ int main() {
 
     bool online = false;
     bool serverUp = false;
-    bool committed = !boot.trial;
+    const bool committed = !boot.trial;
     bool led = false;
     uint32_t nextBlink = 0, nextStatus = 0, nextRetry = nowMs() + kRetryWifiMs;
 
@@ -113,12 +113,11 @@ int main() {
             if (boot.trial && listening) {
                 if (OTA_SKIP_COMMIT) {
                     printf(">>> NOT committing (OTA_SKIP_COMMIT build): rolling back soon\n");
-                } else if (ota::commit()) {
-                    committed = true;
-                    server.setUpdatesAllowed(true);
-                    printf(">>> COMMITTED: this image is now the one that boots\n");
                 } else {
-                    printf(">>> commit FAILED: rolling back soon\n");
+                    // Leaves the WiFi, shuts the radio down, commits and reboots: a joined radio
+                    // doesn't survive the commit's ~200 ms with interrupts off.
+                    printf(">>> committing (radio off, then a reboot)\n");
+                    ota::commitAndReboot();
                 }
             }
         }
