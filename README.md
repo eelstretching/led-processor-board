@@ -18,6 +18,11 @@ inherited from Pi's design, and DRC has no copper errors and nothing unconnected
 
 All three sheets: [docs/schematic.pdf](docs/schematic.pdf) ([Power](docs/sheet-power.png), [Outputs](docs/sheet-outputs.png)).
 
+**Building the firmware:** see
+[Building for the processor board (command line)](firmware/README.md#building-for-the-processor-board-command-line)
+in `firmware/README.md`. The show (MegaTree) and the PicoLEDs examples have the same section in
+their own READMEs.
+
 ## Pin map
 
 | GPIO | Use |
