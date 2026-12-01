@@ -163,15 +163,58 @@ BOOTSEL and flash it without touching the buttons. Keep it that way for new exam
 It waits for the top of a second, sends the time, and shows a few lines from the board. To just
 watch it tick: `screen /dev/cu.usbmodem* 115200` (quit with Ctrl-A then K).
 
-## Building
+## Building for the processor board (command line)
 
-Needs pico-sdk 2.3.0 and the Arm toolchain.
+**1. Get the latest.** From the led-processor-board directory:
 
 ```sh
+git pull
 cd firmware
-PICO_SDK_PATH=/path/to/pico-sdk cmake -S . -B build -G Ninja -DPICO_BOARD=pico2_w   # perfboard
-PICO_SDK_PATH=/path/to/pico-sdk cmake -S . -B build-board -G Ninja                  # processor board
-ninja -C build        # -> build/examples/rtc_set/rtc_set.uf2
+```
+
+**2. Configure** (the first time, and again after a pull that changes a `CMakeLists.txt`; it's
+harmless to run every time). The processor board is the default here, so no `-DPICO_BOARD`:
+
+```sh
+cmake -S . -B build-board -G Ninja
+```
+
+With the VS Code Pico extension installed (`~/.pico-sdk`), cmake finds the SDK and the Arm
+compiler by itself. Without it, put `PICO_SDK_PATH=/path/to/pico-sdk` (2.3.x) in front.
+
+WiFi details for `wifi_rtc_sync`, `ota_test` and `uber_test` come from `firmware/wifi_secrets.cmake`
+(gitignored, never committed):
+
+```cmake
+set(WIFI_SSID "myssid")
+set(WIFI_PASSWORD "mypassword")
+```
+
+Without it, cmake warns that `wifi_rtc_sync` and `ota_test` can't join WiFi (they still build),
+and `uber_test` asks for the WiFi over USB serial instead.
+
+**3. Build** one example, or everything with plain `ninja -C build-board`:
+
+```sh
+ninja -C build-board strand_order
+```
+
+**4. Flash** over USB, with the board plugged in and running:
+
+```sh
+picotool load -f -x build-board/examples/strand_order/strand_order.uf2
+```
+
+Each `.uf2` lands in `build-board/examples/<name>/<name>.uf2` (`ota_test` makes
+`ota_test_slow`, `ota_test_fast` and `ota_test_nobuy`). The target names are the folder names
+in `examples/`, listed above, except `ota_test`. The OTA partition table is a separate step; see
+[ota/README.md](ota/README.md).
+
+### For the perfboard (Pico 2 W)
+
+```sh
+cmake -S . -B build -G Ninja -DPICO_BOARD=pico2_w
+ninja -C build rtc_set      # -> build/examples/rtc_set/rtc_set.uf2
 ```
 
 `boards/led_processor_board.h` is the reference board's `rp2350b_rm2.h` (same radio, flash and

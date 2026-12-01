@@ -8,3 +8,4 @@ _autosave-*
 ~*.lck
 __pycache__/
 firmware/wifi_secrets.cmake
+firmware/build-board/
