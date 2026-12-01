@@ -133,6 +133,10 @@ bool commit() {
 
 void commitAndReboot() {
     if (!bootState().trial) return;
+    // The trial has proved itself, so give the bootrom's TBYB watchdog a fresh 16.7 s for the
+    // shutdown and the buy: a trial whose WiFi join needed retries can get here with only a few
+    // hundred ms left.
+    watchdog_hw->load = 0xffffff;
     // Say goodbye to the access point, so the rebooted image isn't turned
     // away for a session the AP still holds, then shut the radio down.
     cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
