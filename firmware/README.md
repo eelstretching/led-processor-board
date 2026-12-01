@@ -208,7 +208,7 @@ picotool load -f -x build-board/examples/strand_order/strand_order.uf2
 Each `.uf2` lands in `build-board/examples/<name>/<name>.uf2` (`ota_test` makes
 `ota_test_slow`, `ota_test_fast` and `ota_test_nobuy`). The target names are the folder names
 in `examples/`, listed above, except `ota_test`. The OTA partition table is a separate step; see
-[ota/README.md](ota/README.md).
+"The OTA partition table" above.
 
 ### For the perfboard (Pico 2 W)
 
