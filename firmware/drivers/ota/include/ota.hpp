@@ -41,7 +41,9 @@ BootState bootState();
 const char *slotName(int partition);
 
 // Makes the running image the good one (rom_explicit_buy) and stops the TBYB watchdog. Does nothing
-// and returns true if this isn't a trial boot. Returns false if the bootrom refused.
+// and returns true if this isn't a trial boot. Returns false if the bootrom refused. The buy writes
+// flash, so it goes through flash_safe_execute(): with both cores running, the other core must have
+// called flash_safe_execute_core_init() first.
 bool commit();
 
 // Called with progress while an update streams in (blocksDone of blocksTotal).
